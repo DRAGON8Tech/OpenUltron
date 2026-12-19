@@ -28,3 +28,13 @@ def test_custom_provider_uses_its_base(monkeypatch):
     monkeypatch.setenv("ULTRON_API_BASE", "https://llm.example/v1/")
     monkeypatch.setenv("ULTRON_API_KEY", "k")
     assert b._endpoint("m")[0] == "https://llm.example/v1/chat/completions"
+
+
+def test_reasoning_off_reaches_providers_that_take_it():
+    auth = {"Authorization": "Bearer k"}
+    # OmniRoute (no headers) and NVIDIA: Nemotron otherwise thinks ~10 s first.
+    assert b._keeps_effort(f"{b.OMNIROUTE}/v1/chat/completions", {})
+    assert b._keeps_effort("https://integrate.api.nvidia.com/v1/chat/completions", auth)
+    assert b._keeps_effort("https://openrouter.ai/api/v1/chat/completions", auth)
+    # Others may reject the field.
+    assert not b._keeps_effort("https://api.anthropic.com/v1/chat/completions", auth)

@@ -552,11 +552,21 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return r.json()["choices"][0]["message"]
 
 
+# Providers known to accept reasoning_effort. NVIDIA's Nemotron otherwise
+# "thinks" silently for ~10 s before the first word; with "none" it answers in ~1 s.
+_EFFORT_HOSTS = ("integrate.api.nvidia.com", "openrouter.ai")
+
+
+def _keeps_effort(url: str, headers: dict[str, str]) -> bool:
+    """Send reasoning_effort: always to OmniRoute, else only to providers that take it."""
+    return not headers or any(h in url for h in _EFFORT_HOSTS)
+
+
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     url, headers, model = _endpoint(CLOUD_MODEL)
     body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 700}
-    if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
+    if _keeps_effort(url, headers):  # providers differ on reasoning_effort
         body["reasoning_effort"] = "none"
     if tools:
         body["tools"] = _tools()
@@ -594,10 +604,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
         "stream": True,
         "tools": _tools(own_browser),
     }
-    if headers:  # a provider directly: some reject reasoning_effort
+    if not _keeps_effort(url, headers):  # some providers reject reasoning_effort
         body.pop("reasoning_effort")
-        if "api.openai.com" in url:  # OpenAI's GPT-6 models refuse a temperature
-            body.pop("temperature")
+    if "api.openai.com" in url:  # OpenAI's GPT-6 models refuse a temperature
+        body.pop("temperature")
     content, calls, t = "", {}, time.time()
     try:
         with httpx.stream(
