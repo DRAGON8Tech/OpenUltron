@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-ultronvoice"
+version = "0.1.0"
+description = "Android speech in and out for the Ultron phone app"
+edition = "2021"
+license = "Apache-2.0"
+links = "tauri-plugin-ultronvoice"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

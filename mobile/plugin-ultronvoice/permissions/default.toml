@@ -1,0 +1,5 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Listen with the phone's speech recognizer and speak with its text-to-speech."
+permissions = ["allow-listen", "allow-speak", "allow-stop"]

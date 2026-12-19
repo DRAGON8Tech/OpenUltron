@@ -1,0 +1,76 @@
+name: Android app (A57)
+
+# Builds the Ultron phone app (mobile/) and attaches the APK to the run.
+# Open the run on GitHub, scroll to "Artifacts", download "ultron-android-apk",
+# unzip it on the phone and install the .apk.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'frontend/src/**'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'frontend/src/**'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile/src-tauri
+
+      - name: Build the HUD
+        working-directory: frontend
+        run: |
+          npm install --global npm@11.19.0
+          npm ci
+          npm run build:tauri
+
+      - name: Build the APK
+        working-directory: mobile
+        run: |
+          # The runner image ships the Android SDK and NDK preinstalled; use its newest NDK.
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
+          echo "NDK_HOME=$NDK_HOME"
+          test -d "$NDK_HOME"
+          npm install
+          npx tauri android init --ci
+          npx tauri icon src-tauri/icons/icon.png
+          # Debug build: signed with Android's debug key, so it installs without a release keystore.
+          npx tauri android build --debug --apk --target aarch64 --ci
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultron-android-apk
+          path: mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

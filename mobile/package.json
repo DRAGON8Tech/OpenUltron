@@ -1,0 +1,12 @@
+{
+  "name": "ultron-phone",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ultron for Android: the HUD from ../frontend in a Tauri shell with the phone's own voice.",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4"
+  }
+}

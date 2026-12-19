@@ -28,7 +28,8 @@ const DEFAULTS: PhoneLink = {
   key: '',
   cloudBase: 'https://openrouter.ai/api/v1',
   cloudKey: '',
-  cloudModel: 'google/gemini-2.5-flash',
+  // Free on OpenRouter (a key from openrouter.ai, no card), like the PC's default.
+  cloudModel: 'nvidia/nemotron-3.5-lightning:free',
 };
 
 export const onPhone = (): boolean => isTauri() && /Android/i.test(navigator.userAgent);

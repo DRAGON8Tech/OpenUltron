@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "What the Ultron HUD may call on the phone.",
+  "windows": ["main"],
+  "permissions": ["core:default", "ultronvoice:default"]
+}
