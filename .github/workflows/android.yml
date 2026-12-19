@@ -58,10 +58,11 @@ jobs:
 
       - name: Build the APK
         working-directory: mobile
-        env:
-          # The runner image ships the Android SDK and NDK preinstalled.
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
+          # The runner image ships the Android SDK and NDK preinstalled; use its newest NDK.
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
+          echo "NDK_HOME=$NDK_HOME"
+          test -d "$NDK_HOME"
           npm install
           npx tauri android init --ci
           npx tauri icon src-tauri/icons/icon.png
