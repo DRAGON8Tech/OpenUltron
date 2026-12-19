@@ -878,7 +878,9 @@ export function UltronPage() {
       const link = loadLink();
       const routes: Array<[string, object, HeadersInit]> = !isSynced()
         ? // Standalone phone: the user's own cloud key, straight from the phone.
-          [[`${link.cloudBase.replace(/\/+$/, '')}/chat/completions`, { ...body, model: link.cloudModel }, { Authorization: `Bearer ${link.cloudKey}` }]]
+          // reasoning_effort none: free "thinking" models otherwise spend the whole
+          // max_tokens on hidden reasoning and stream back an empty reply.
+          [[`${link.cloudBase.replace(/\/+$/, '')}/chat/completions`, { ...body, model: link.cloudModel, reasoning_effort: 'none' }, { Authorization: `Bearer ${link.cloudKey}` }]]
         : onPhone()
           ? [[`${hub()}/v1/chat/completions`, { ...body, model: LOCAL_MODEL }, authHeaders()]] // /omni is the PC's dev proxy only
           : s.model === LOCAL_MODEL
@@ -982,9 +984,18 @@ export function UltronPage() {
         // desktop app) and dropped it: take the misheard line back out, quietly.
         // (Real failures never come back empty: they say sorry or use the local model.)
         historyRef.current.pop();
-        if (onPhone() && cloudError)
+        if (onPhone())
           // Standalone phone: no local model to fall back on, so show the real reason.
-          setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Could not reach the cloud model (${cloudError}). Check the key and model in Settings > Phone.` }]);
+          setLog((l) => [
+            ...l.slice(0, -2),
+            { role: 'user', text },
+            {
+              role: 'system',
+              text: cloudError
+                ? `Could not reach the cloud model (${cloudError}). Check the key and model in Settings > Phone.`
+                : 'The cloud model sent back an empty reply. Try again, or pick another model in Settings > Phone.',
+            },
+          ]);
         else setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Ignored “${text}” (my own voice).` }]);
       }
       speak(pending);
