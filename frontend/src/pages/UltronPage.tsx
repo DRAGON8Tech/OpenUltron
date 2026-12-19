@@ -185,7 +185,17 @@ async function* streamTokens(url: string, body: object, signal: AbortSignal, hea
     body: JSON.stringify({ ...body, stream: true }),
     signal,
   });
-  if (!res.ok || !res.body) throw new Error(`${url} → ${res.status}`);
+  if (!res.ok || !res.body) {
+    // Say why (bad key, unknown model, rate limit): the provider puts it in the body.
+    const why = await res.text().then((t) => {
+      try {
+        return JSON.parse(t)?.error?.message || t;
+      } catch {
+        return t;
+      }
+    }).catch(() => '');
+    throw new Error(`${res.status}${why ? `: ${String(why).slice(0, 200)}` : ''}`);
+  }
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
@@ -312,6 +322,7 @@ export function UltronPage() {
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
   const [link, setLinkState] = useState<'pc' | 'synced' | 'standalone'>(onPhone() ? 'standalone' : 'pc');
   const [phoneLink, setPhoneLink] = useState<PhoneLink>(loadLink);
+  const [phoneSaved, setPhoneSaved] = useState(false);
   const [pairing, setPairing] = useState<{ key: string; address: string | null } | null>(null);
   // Sponsorware: a supporter key opens new features a few weeks before everyone gets them.
   const [supporter, setSupporter] = useSupporter();
@@ -952,6 +963,7 @@ export function UltronPage() {
           pollRef.current?.(); // "vision mode" and similar commands show at once
         }
       }
+      let cloudError = '';
       for (const [url, req, headers] of full ? [] : routes) {
         try {
           for await (const { delta } of streamTokens(url, req, abort.signal, headers)) feed(delta);
@@ -959,6 +971,7 @@ export function UltronPage() {
         } catch (e) {
           if (runId !== runIdRef.current) return;
           if (full) break; // never splice a reply from two models
+          cloudError = (e as Error).message || String(e);
           // Insert the notice above the (still empty) reply line that deltas fill.
           const note: Line = { role: 'system', text: `Cloud unavailable, using local model (${(e as Error).message}).` };
           setLog((l) => [...l.slice(0, -1), note, l[l.length - 1]]);
@@ -969,7 +982,10 @@ export function UltronPage() {
         // desktop app) and dropped it: take the misheard line back out, quietly.
         // (Real failures never come back empty: they say sorry or use the local model.)
         historyRef.current.pop();
-        setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Ignored “${text}” (my own voice).` }]);
+        if (onPhone() && cloudError)
+          // Standalone phone: no local model to fall back on, so show the real reason.
+          setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Could not reach the cloud model (${cloudError}). Check the key and model in Settings > Phone.` }]);
+        else setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Ignored “${text}” (my own voice).` }]);
       }
       speak(pending);
       await playing;
@@ -1031,7 +1047,7 @@ export function UltronPage() {
           voiceSetupSeen.current = at;
           // "vision mode" / "exit vision mode", said here or to the desktop app
           const va = d?.vision_at ?? 0;
-          if (visionSeen.current >= 0 && va > visionSeen.current) setVision(!!d?.vision_on);
+          if (visionSeen.current >= 0 && va > visionSeen.current && !onPhone()) setVision(!!d?.vision_on);
           visionSeen.current = va;
           for (const ev of d?.events ?? []) {
             if (phaseRef.current === 'idle' || phaseRef.current === 'listening') void announce(ev.text);
@@ -1375,7 +1391,7 @@ export function UltronPage() {
 
   return (
     <div
-      className={`jv jv-${phase} jv-look-${look} ${vision && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      className={`jv jv-${phase} jv-look-${look} ${onPhone() ? 'jv-phone' : ''} ${vision && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
       style={{ '--acc': accent } as React.CSSProperties}
     >
       {vision && (
@@ -1433,6 +1449,7 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
+          {!onPhone() && (
           <button
             className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
             onClick={() => setVision((v) => !v)}
@@ -1442,6 +1459,7 @@ export function UltronPage() {
           >
             <Eye size={18} />
           </button>
+          )}
           <button className="jv-icon" onClick={openActions} aria-label="Activity log" title="Everything Ultron did">
             <History size={18} />
           </button>
@@ -1471,7 +1489,7 @@ export function UltronPage() {
           <div className="jv-body" inert={folded.log}>
           <div ref={logRef} className="jv-log-body" aria-live="polite">
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">Press Space or tap the core, then speak. You can also type below.</p>}
-            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
+            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text) || onPhone()) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
                 <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
@@ -1501,9 +1519,12 @@ export function UltronPage() {
             {statusText}
           </div>
           <div className="jv-mode-pills">
-            <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
-              <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
-            </button>
+            {/* The phone app has no camera access yet: vision mode is PC only for now. */}
+            {!onPhone() && (
+              <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
+                <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
+              </button>
+            )}
             {!onPhone() && (
               <button
                 className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
@@ -1962,8 +1983,23 @@ export function UltronPage() {
                     Standalone: model
                     <input value={phoneLink.cloudModel} onChange={(e) => setPhoneLink({ ...phoneLink, cloudModel: e.target.value })} />
                   </label>
-                  <button className="jv-reset" onClick={() => (saveLink(phoneLink), void relink())}>
-                    Save and connect ({link === 'synced' ? 'linked' : 'not linked'})
+                  <button
+                    className="jv-reset"
+                    onClick={() => {
+                      saveLink(phoneLink);
+                      void relink().then(() => {
+                        setPhoneSaved(true);
+                        window.setTimeout(() => setPhoneSaved(false), 3000);
+                      });
+                    }}
+                  >
+                    {phoneSaved
+                      ? link === 'synced'
+                        ? 'Saved · linked to your PC'
+                        : phoneLink.cloudKey.trim()
+                          ? 'Saved · standalone, using your cloud key'
+                          : 'Saved · but no cloud key yet'
+                      : `Save and connect (${link === 'synced' ? 'linked to PC' : 'standalone'})`}
                   </button>
                   <p className="jv-hint">Keys stay on this phone. The cloud key is used only when the PC is out of reach.</p>
                 </>
@@ -2353,6 +2389,14 @@ const CSS = `
   .jv-core{width:min(70vw,46vh)}
   .jv-clock{display:none}
 }
+/* Android app: the WebView draws under the status and navigation bars. */
+.jv-phone .jv-top{padding:max(env(safe-area-inset-top,0px),34px) 12px 6px;gap:8px}
+.jv-phone .jv-top>div:first-child{min-width:0}
+.jv-phone .jv-brand{font-size:16px;letter-spacing:.24em;white-space:nowrap}
+.jv-phone .jv-credit{display:none}
+.jv-phone .jv-top-right{gap:6px;flex:none}
+.jv-phone .jv-icon{width:38px;height:38px}
+.jv-phone .jv-bar{width:calc(100% - 20px);margin-bottom:max(env(safe-area-inset-bottom,0px),52px)}
 @media (prefers-reduced-motion:reduce){
   .jv-rings g,.jv-dots,.jv-dot{animation:none!important}
   .jv-scrim,.jv-drawer{animation:none}
